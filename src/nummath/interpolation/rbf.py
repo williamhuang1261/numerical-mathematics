@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from nummath._validation import real_number
 from nummath.interpolation.base import Interpolator
 
 
@@ -44,21 +45,24 @@ KERNELS = {
 ILL_CONDITIONED = 1 / np.finfo(float).eps
 
 
-def _check_kernel(kernel: str) -> None:
-    if kernel not in KERNELS:
+def validate_kernel(kernel) -> str:
+    """Return ``kernel`` if it names a kernel in ``KERNELS``, else raise ValueError."""
+    if not isinstance(kernel, str) or kernel not in KERNELS:
         raise ValueError(f"kernel must be one of {sorted(KERNELS)}, got {kernel!r}")
+    return kernel
 
 
-def _check_epsilon(epsilon) -> float:
-    epsilon = float(epsilon)
-    if not (np.isfinite(epsilon) and epsilon > 0):
-        raise ValueError(f"epsilon must be a positive finite number, got {epsilon!r}")
+def validate_epsilon(epsilon) -> float:
+    """Return the shape parameter as a positive finite float, else raise ValueError."""
+    epsilon = real_number(epsilon, "epsilon")
+    if epsilon <= 0:
+        raise ValueError(f"epsilon must be positive, got {epsilon!r}")
     return epsilon
 
 
 def rbf_matrix(x, centers, epsilon: float, kernel: str = "gaussian") -> np.ndarray:
     """Matrix A_ij = phi(|x_i - c_j|) of the kernel with shape parameter epsilon."""
-    g = KERNELS[kernel][0]
+    g = KERNELS[validate_kernel(kernel)][0]
     d = np.asarray(x, dtype=float)[:, None] - np.asarray(centers, dtype=float)[None, :]
     return g((epsilon * d) ** 2)
 
@@ -69,10 +73,13 @@ def condition_numbers(nodes, epsilons, kernel: str = "gaussian") -> np.ndarray:
     Shows the trade-off of the shape parameter: small epsilon (flat kernels)
     often approximates better but makes M numerically singular.
     """
-    _check_kernel(kernel)
+    validate_kernel(kernel)
     nodes = np.asarray(nodes, dtype=float)
     return np.array(
-        [np.linalg.cond(rbf_matrix(nodes, nodes, _check_epsilon(e), kernel)) for e in epsilons]
+        [
+            np.linalg.cond(rbf_matrix(nodes, nodes, validate_epsilon(e), kernel))
+            for e in np.atleast_1d(np.asarray(epsilons, dtype=object))
+        ]
     )
 
 
@@ -84,14 +91,15 @@ class RBFInterpolator(Interpolator):
     \sqrt{1 + q}, ``"inverse_multiquadric"`` 1 / \sqrt{1 + q}. Gaussian and
     inverse multiquadric give a positive definite M for distinct nodes, the
     multiquadric a non-singular one. The shape parameter ``epsilon`` is in
-    units of 1/x: small epsilon means flat, wide kernels and an
-    ill-conditioned M (see ``condition_number``).
+    units of 1/x, so it must be chosen relative to the node spacing h
+    (epsilon * h ~ 1 is a reasonable start): small epsilon * h means flat,
+    wide kernels and an ill-conditioned M (see ``condition_number``), large
+    epsilon * h means spiky kernels that barely overlap.
     """
 
     def __init__(self, nodes, values, epsilon: float = 1.0, kernel: str = "gaussian"):
-        _check_kernel(kernel)
-        self.epsilon = _check_epsilon(epsilon)
-        self.kernel = kernel
+        self.kernel = validate_kernel(kernel)
+        self.epsilon = validate_epsilon(epsilon)
         super().__init__(nodes, values)
 
     def _fit(self) -> None:
@@ -112,8 +120,9 @@ class RBFInterpolator(Interpolator):
         return self.condition_number > ILL_CONDITIONED
 
     @property
-    def degree(self) -> int:
-        raise AttributeError("RBF interpolants are not polynomials and have no degree")
+    def degree(self) -> None:
+        """None: an RBF interpolant is not a polynomial."""
+        return None
 
     def _evaluate(self, x: np.ndarray) -> np.ndarray:
         return rbf_matrix(x, self.nodes, self.epsilon, self.kernel) @ self.weights

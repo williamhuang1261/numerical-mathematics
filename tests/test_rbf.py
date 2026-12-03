@@ -80,19 +80,17 @@ def test_condition_number_grows_as_epsilon_shrinks():
     assert not p.ill_conditioned
 
 
-def test_ill_conditioned_flag_or_error_for_tiny_epsilon():
-    x = nodes.equidistant(10, -5, 5)
-    try:
-        p = RBFInterpolator(x, runge(x), epsilon=0.01)
-    except ValueError:
-        return  # numerically singular: reported as a clear error
+def test_ill_conditioned_flag_for_small_epsilon():
+    # cond(M) ~ 1e17 here: still solvable, but flagged as unreliable
+    x = nodes.equidistant(10, 0, 1)
+    p = RBFInterpolator(x, cos2pi(x), epsilon=0.5)
+    assert p.condition_number > 1e16
     assert p.ill_conditioned
 
 
 def test_singular_matrix_reported_as_value_error():
     # nodes so close that M has two identical rows in floating point
-    x = np.array([0.0, 1e-17 + 1e-30, 1.0])
-    x[1] = np.nextafter(0.0, 1.0)
+    x = np.array([0.0, np.nextafter(0.0, 1.0), 1.0])
     with pytest.raises(ValueError):
         RBFInterpolator(x, [0.0, 0.0, 1.0], epsilon=1.0)
 
@@ -109,19 +107,37 @@ def test_shapes_and_non_finite():
     assert isinstance(p(0.5), float)
     assert p(np.zeros((2, 3))).shape == (2, 3)
     assert np.isnan(p(np.inf))
-    with pytest.raises(AttributeError):
-        _ = p.degree
+    assert p.degree is None
 
 
 @pytest.mark.parametrize(
-    "kwargs", [{"epsilon": 0}, {"epsilon": -1}, {"epsilon": np.inf}, {"kernel": "thin_plate"}]
+    "kwargs",
+    [
+        {"epsilon": 0},
+        {"epsilon": -1},
+        {"epsilon": np.inf},
+        {"epsilon": True},
+        {"epsilon": "2"},
+        {"epsilon": None},
+        {"epsilon": [1.0, 2.0]},
+        {"epsilon": 1j},
+        {"kernel": "thin_plate"},
+        {"kernel": ["gaussian"]},
+    ],
 )
 def test_invalid_parameters(kwargs):
     with pytest.raises(ValueError):
         RBFInterpolator([0.0, 1.0], [0.0, 1.0], **kwargs)
-    if "epsilon" in kwargs:
-        with pytest.raises(ValueError):
-            condition_numbers([0.0, 1.0], [kwargs["epsilon"]])
-    else:
-        with pytest.raises(ValueError):
-            condition_numbers([0.0, 1.0], [1.0], **kwargs)
+
+
+def test_invalid_parameters_in_helpers():
+    with pytest.raises(ValueError):
+        condition_numbers([0.0, 1.0], [0.0])
+    with pytest.raises(ValueError):
+        condition_numbers([0.0, 1.0], [1.0], kernel="foo")
+    with pytest.raises(ValueError):
+        rbf_matrix([0.0], [0.0], 1.0, "foo")
+
+
+def test_condition_numbers_accepts_scalar_epsilon():
+    assert condition_numbers([0.0, 1.0], 1.0).shape == (1,)
