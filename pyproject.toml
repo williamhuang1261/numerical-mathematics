@@ -10,11 +10,12 @@ readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "William Huang" }]
-dependencies = ["numpy>=2.0"]
+# fastapi and sympy are core dependencies so any installer (pip, uv, Vercel) gets the service
+dependencies = ["numpy>=2.0", "sympy>=1.13", "fastapi>=0.115"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov", "hypothesis", "scipy", "ruff==0.17.6"]
-api = ["fastapi>=0.115", "sympy"]
+dev = ["pytest>=8", "pytest-cov", "hypothesis", "scipy", "ruff==0.17.6", "httpx"]
+api = ["uvicorn"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
