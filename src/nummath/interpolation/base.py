@@ -28,8 +28,8 @@ class Interpolator(ABC):
         self._fit()
 
     @property
-    def degree(self) -> int:
-        """Maximal degree n of the interpolating polynomial."""
+    def degree(self) -> int | None:
+        """Maximal degree n of the interpolating polynomial (None if p is not one)."""
         return self.nodes.size - 1
 
     @abstractmethod

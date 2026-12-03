@@ -4,11 +4,12 @@ import math
 
 import numpy as np
 
+from nummath._validation import finite_interval, positive_int
+
 
 def _grid(a: float, b: float, num: int) -> np.ndarray:
-    if not (np.isfinite(a) and np.isfinite(b)) or not a < b or not np.isfinite(b - a):
-        raise ValueError(f"need finite a < b with finite b - a, got a={a!r}, b={b!r}")
-    if num < 2:
+    a, b = finite_interval(a, b)
+    if positive_int(num, "num") < 2:
         raise ValueError(f"num must be at least 2, got {num!r}")
     return np.linspace(a, b, num)
 

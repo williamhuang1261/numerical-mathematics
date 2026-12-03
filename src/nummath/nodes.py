@@ -6,17 +6,15 @@ determined by them) in increasing order on the interval ``[a, b]``.
 
 import numpy as np
 
-from nummath._validation import positive_int
+from nummath._validation import finite_interval, positive_int
 
 MAX_DEGREE = 10_000
 
 
 def _check_args(n: int, a: float, b: float) -> int:
     """Validate the arguments of a node generator and return n as an int."""
-    n = positive_int(n, "n", MAX_DEGREE)
-    if not (np.isfinite(a) and np.isfinite(b)) or not a < b or not np.isfinite(b - a):
-        raise ValueError(f"need finite a < b with finite b - a, got a={a!r}, b={b!r}")
-    return n
+    finite_interval(a, b)
+    return positive_int(n, "n", MAX_DEGREE)
 
 
 def map_interval(t, a: float, b: float) -> np.ndarray:
