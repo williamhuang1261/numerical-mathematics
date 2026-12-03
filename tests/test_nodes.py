@@ -39,8 +39,27 @@ def test_map_interval():
 
 @pytest.mark.parametrize(
     "n,a,b",
-    [(0, -1, 1), (-2, -1, 1), (2.5, -1, 1), (3, 1, 1), (3, 2, 1), (3, -np.inf, 1), (3, 0, np.nan)],
+    [
+        (0, -1, 1),
+        (-2, -1, 1),
+        (2.5, -1, 1),
+        (3.0, -1, 1),
+        (True, -1, 1),
+        (np.inf, -1, 1),
+        (10**20, -1, 1),
+        (nodes.MAX_DEGREE + 1, -1, 1),
+        (3, 1, 1),
+        (3, 2, 1),
+        (3, -np.inf, 1),
+        (3, 0, np.nan),
+        (3, -1e308, 1e308),
+    ],
 )
-def test_invalid_arguments(n, a, b):
+@pytest.mark.parametrize("gen", nodes.NODE_TYPES.values())
+def test_invalid_arguments(gen, n, a, b):
     with pytest.raises(ValueError):
-        nodes.equidistant(n, a, b)
+        gen(n, a, b)
+
+
+def test_numpy_integer_n_accepted():
+    assert nodes.chebyshev_roots(np.int64(4)).size == 5

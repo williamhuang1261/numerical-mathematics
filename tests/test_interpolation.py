@@ -6,7 +6,13 @@ from scipy.interpolate import BarycentricInterpolator as ScipyBarycentric
 
 from nummath import nodes
 from nummath.errors import max_norm_error
-from nummath.interpolation import METHODS, divided_differences
+from nummath.interpolation import (
+    METHODS,
+    BarycentricInterpolator,
+    NewtonInterpolator,
+    divided_differences,
+    leja_order,
+)
 
 ALL = list(METHODS.values())
 
@@ -75,24 +81,64 @@ def test_divided_differences_known_values():
 
 
 def test_barycentric_is_stable_for_many_chebyshev_nodes():
-    # the naive Lagrange product overflows/loses accuracy long before this,
-    # barycentric with Chebyshev nodes stays at machine precision
+    # the naive Lagrange products overflow to nan by n ~ 700; barycentric with
+    # Chebyshev nodes stays at machine precision
     f = lambda x: 1 / (1 + 25 * x**2)
     x = nodes.chebyshev_extrema(1000)
     p = METHODS["barycentric"](x, f(x))
     assert max_norm_error(f, p, -1, 1) < 1e-12
 
 
-@settings(max_examples=50, deadline=None)
-@given(
-    xs=st.lists(st.floats(-100, 100, allow_nan=False), min_size=1, max_size=12, unique=True),
-    data=st.data(),
-)
-def test_methods_agree_on_random_data(xs, data):
-    x = np.array(xs)
-    if x.size > 1 and np.min(np.diff(np.sort(x))) < 1e-1:
-        return  # nearly coincident nodes are ill-conditioned for every method
-    y = np.array(data.draw(st.lists(st.floats(-10, 10), min_size=x.size, max_size=x.size)))
+@pytest.mark.parametrize("n", [1100, 3000])
+def test_barycentric_weights_do_not_overflow(n):
+    x = nodes.chebyshev_extrema(n)
+    p = BarycentricInterpolator(x, np.cos(x))
+    assert np.all(np.isfinite(p.weights)) and np.all(p.weights != 0)
+    assert max_norm_error(np.cos, p, -1, 1) < 1e-13
+
+
+@pytest.mark.parametrize("method", [BarycentricInterpolator, NewtonInterpolator])
+@pytest.mark.parametrize("a,b", [(-1, 1), (-1e6, 1e6), (0, 1e-8), (1e6, 1e6 + 1)])
+@pytest.mark.parametrize("n", [60, 200])
+def test_stable_for_large_n_and_extreme_intervals(method, a, b, n):
+    def f(x):
+        return np.cos(6 * (x - a) / (b - a))
+
+    x = nodes.chebyshev_extrema(n, a, b)
+    assert max_norm_error(f, method(x, f(x)), a, b) < 1e-12
+
+
+@pytest.mark.parametrize("method", ALL)
+def test_near_node_and_non_finite_input(method):
+    p = method([0, 0.5, 1], [1, 2, 0])
+    assert p(5e-324) == pytest.approx(1.0)
+    assert p(1e-310) == pytest.approx(1.0)
+    assert np.all(np.isnan(p([np.inf, -np.inf, np.nan])))
+
+
+def test_leja_order_is_a_permutation_starting_at_largest():
+    t = np.array([-0.5, 0.1, 0.9, -1.0, 0.3])
+    order = leja_order(t)
+    assert sorted(order) == list(range(t.size))
+    assert order[0] == 3
+
+
+@st.composite
+def separated_data(draw):
+    """Distinct nodes at least 0.1 apart (nearly coincident nodes are
+    ill-conditioned for every method) and matching values."""
+    gaps = draw(st.lists(st.floats(0.1, 2.0), min_size=0, max_size=15))
+    start = draw(st.floats(-10, 10))
+    x = start + np.concatenate([[0.0], np.cumsum(gaps)])
+    x = draw(st.permutations(x.tolist()))
+    y = draw(st.lists(st.floats(-10, 10), min_size=len(x), max_size=len(x)))
+    return np.array(x), np.array(y)
+
+
+@settings(max_examples=100, deadline=None)
+@given(data=separated_data())
+def test_methods_agree_on_random_data(data):
+    x, y = data
     ps = [m(x, y) for m in ALL]
     for p in ps:
         np.testing.assert_allclose(p(x), y, rtol=1e-6, atol=1e-6)

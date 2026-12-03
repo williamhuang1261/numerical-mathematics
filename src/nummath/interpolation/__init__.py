@@ -3,7 +3,7 @@
 from nummath.interpolation.barycentric import BarycentricInterpolator
 from nummath.interpolation.base import Interpolator
 from nummath.interpolation.lagrange import LagrangeInterpolator
-from nummath.interpolation.newton import NewtonInterpolator, divided_differences
+from nummath.interpolation.newton import NewtonInterpolator, divided_differences, leja_order
 
 METHODS = {
     "lagrange": LagrangeInterpolator,
@@ -18,4 +18,5 @@ __all__ = [
     "LagrangeInterpolator",
     "NewtonInterpolator",
     "divided_differences",
+    "leja_order",
 ]

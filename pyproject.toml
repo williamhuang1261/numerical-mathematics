@@ -13,7 +13,7 @@ authors = [{ name = "William Huang" }]
 dependencies = ["numpy>=2.0"]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pytest-cov", "hypothesis", "scipy", "ruff"]
+dev = ["pytest>=8", "pytest-cov", "hypothesis", "scipy", "ruff==0.17.6"]
 api = ["fastapi>=0.115", "sympy"]
 
 [tool.setuptools.packages.find]

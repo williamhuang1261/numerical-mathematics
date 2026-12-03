@@ -41,5 +41,9 @@ class Interpolator(ABC):
 
     def __call__(self, x):
         x = np.asarray(x, dtype=float)
-        p = self._evaluate(np.atleast_1d(x).ravel())
+        flat = np.atleast_1d(x).ravel()
+        # p is only defined at finite points: inf/nan inputs give nan
+        finite = np.isfinite(flat)
+        p = np.full_like(flat, np.nan)
+        p[finite] = self._evaluate(flat[finite])
         return p.reshape(x.shape) if x.ndim else p[0]

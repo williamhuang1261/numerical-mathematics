@@ -8,8 +8,9 @@ from nummath.interpolation.base import Interpolator
 class LagrangeInterpolator(Interpolator):
     r"""p(x) = \sum_i y_i l_i(x),  l_i(x) = \prod_{j \ne i} (x - x_j) / (x_i - x_j).
 
-    Evaluation costs O(n^2) per point. Kept for reference: it is the direct
-    translation of the definition. Prefer ``BarycentricInterpolator``.
+    Evaluation costs O(n^2) per point, and the running products overflow to
+    nan for n ~ 700. Kept for reference: it is the direct translation of the
+    definition. Prefer ``BarycentricInterpolator``.
     """
 
     def _fit(self) -> None:

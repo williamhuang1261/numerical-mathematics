@@ -17,21 +17,23 @@ class BarycentricInterpolator(Interpolator):
 
     def _fit(self) -> None:
         x = self.nodes
-        # weights are only needed up to a common factor; rescaling the
-        # differences by 4/(b - a) keeps the products from over/underflowing
-        scale = 4.0 / (x.max() - x.min()) if x.size > 1 else 1.0
-        diff = (x[:, None] - x[None, :]) * scale
+        # the product of n differences over/underflows for large n, so the
+        # weights are formed in log space; they are only needed up to a common
+        # factor, which lets us normalise by the largest one
+        diff = x[:, None] - x[None, :]
         np.fill_diagonal(diff, 1.0)
-        w = 1.0 / np.prod(diff, axis=1)
-        self.weights = w / np.max(np.abs(w))
+        log_w = -np.sum(np.log(np.abs(diff)), axis=1)
+        sign = np.prod(np.sign(diff), axis=1)
+        self.weights = sign * np.exp(log_w - log_w.max())
 
     def _evaluate(self, x: np.ndarray) -> np.ndarray:
         diff = x[:, None] - self.nodes[None, :]
-        exact = diff == 0.0
-        with np.errstate(divide="ignore", invalid="ignore"):
+        with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
             c = self.weights / diff
             p = (c @ self.values) / c.sum(axis=1)
-        # at a node the formula is 0/0 (or inf/inf): return the data directly
-        rows, cols = np.nonzero(exact)
-        p[rows] = self.values[cols]
+        # at (or within underflow distance of) a node the formula is 0/0 or
+        # inf/inf: return the data at the nearest node
+        bad = ~np.isfinite(p)
+        nearest = np.argmin(np.abs(diff[bad]), axis=1)
+        p[bad] = self.values[nearest]
         return p
