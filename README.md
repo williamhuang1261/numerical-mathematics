@@ -24,9 +24,9 @@ Type any function, pick a method and a node distribution, and compare the interp
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev,app]"
+pip install -e ".[dev,api]"
 pytest
-streamlit run app/streamlit_app.py
+vercel dev   # serves the frontend and the API locally
 ```
 
 ## License
