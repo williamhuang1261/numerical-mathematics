@@ -25,15 +25,21 @@ class BarycentricInterpolator(Interpolator):
         log_w = -np.sum(np.log(np.abs(diff)), axis=1)
         sign = np.prod(np.sign(diff), axis=1)
         self.weights = sign * np.exp(log_w - log_w.max())
+        self._span = x.max() - x.min() or 1.0
 
     def _evaluate(self, x: np.ndarray) -> np.ndarray:
-        diff = x[:, None] - self.nodes[None, :]
+        # differences relative to the node span: the formula is scale-invariant,
+        # and this way w / diff can only overflow when x is (almost) at a node,
+        # even when the nodes themselves span a tiny interval
+        diff = (x[:, None] - self.nodes[None, :]) / self._span
         with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
             c = self.weights / diff
             p = (c @ self.values) / c.sum(axis=1)
         # at (or within underflow distance of) a node the formula is 0/0 or
-        # inf/inf: return the data at the nearest node
-        bad = ~np.isfinite(p)
-        nearest = np.argmin(np.abs(diff[bad]), axis=1)
-        p[bad] = self.values[nearest]
+        # inf/inf: return the data at the nearest node. Only do so when x
+        # really is that close, so a genuine overflow far away stays non-finite
+        dist = np.abs(diff)
+        nearest = np.argmin(dist, axis=1)
+        at_node = ~np.isfinite(p) & (dist[np.arange(x.size), nearest] <= 1e-12)
+        p[at_node] = self.values[nearest[at_node]]
         return p

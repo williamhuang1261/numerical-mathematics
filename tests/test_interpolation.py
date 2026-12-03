@@ -116,6 +116,16 @@ def test_near_node_and_non_finite_input(method):
     assert np.all(np.isnan(p([np.inf, -np.inf, np.nan])))
 
 
+@pytest.mark.parametrize("span", [1.0, 1e-300])
+def test_barycentric_near_node_on_tiny_span(span):
+    # regression: an x 1e-10 of the span from a node used to give nan when the
+    # span itself was tiny
+    p = BarycentricInterpolator(np.array([0.0, 0.5, 1.0]) * span, [1.0, 2.0, 0.0])
+    near = 1e-10 * span
+    assert p(near) == pytest.approx(1.0, abs=1e-8)
+    assert p(5e-324) == pytest.approx(1.0)
+
+
 def test_leja_order_is_a_permutation_starting_at_largest():
     t = np.array([-0.5, 0.1, 0.9, -1.0, 0.3])
     order = leja_order(t)
