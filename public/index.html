@@ -6,10 +6,10 @@
   <title>Interpolation Lab</title>
   <meta name="description" content="Interactive interpolation methods implemented from scratch in Python: type a function, pick a method, and check the error numerically.">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 24 C 9 4, 15 4, 16 16 S 23 28, 29 8' fill='none' stroke='%232a78d6' stroke-width='3' stroke-linecap='round'/></svg>">
-  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css" integrity="sha512-fHwaWebuwA7NSF5Qg/af4UeDx9XqUpYpOGgubo3yWu+b2IQR4UeQwbb42Ti7gVAjNtVoI/I9TEoYeu9omwcC6g==" crossorigin="anonymous" referrerpolicy="no-referrer">
   <link rel="stylesheet" href="style.css">
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
-  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/3.7.0/plotly-basic.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js" integrity="sha512-LQNxIMR5rXv7o+b1l8+N1EZMfhG7iFZ9HhnbJkTp4zjNr5Wvst75AqUeFDxeRUa7l5vEDyUiAip//r+EFLLCyA==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/3.7.0/plotly-basic.min.js" integrity="sha512-S2v2CarOqUewyToi/J0AqcYoa9S8RV9JVoI0gUKmHSJ9fE3hs13F5f/5O0G9RwHKQC8/PoNJTv4b90gjlrSNOQ==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
   <script defer src="app.js"></script>
 </head>
 <body>
@@ -33,7 +33,7 @@
           <span>f(x) =</span>
           <input id="expr" type="text" spellcheck="false" autocomplete="off" value="1/(1+25x^2)" aria-describedby="expr-help">
         </label>
-        <p id="expr-help" class="help">Use x, + − * / ^, sin cos tan exp log sqrt abs, sinh cosh tanh, heaviside, pi, e. Implicit products like <code>2x sin(pi x)</code> work.</p>
+        <p id="expr-help" class="help">Use x, + − * / ^, sin cos tan exp log ln sqrt abs sign, asin acos atan, sinh cosh tanh, heaviside, pi, e (lowercase). Implicit products like <code>2x sin(pi x)</code> work.</p>
         <div id="expr-preview" class="expr-preview" aria-live="polite"></div>
         <div class="presets" role="group" aria-label="Example functions"></div>
         <div class="row">

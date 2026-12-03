@@ -17,7 +17,15 @@ const SLOW_MS = 1500; // after this, say the server may be waking up
 const SLIDER_MAX = 60;
 
 const $ = (id) => document.getElementById(id);
-const state = { catalogue: null, methods: {}, controller: null, last: null };
+const state = {
+  catalogue: null,
+  methods: {},
+  controller: null, // in-flight interpolate requests
+  convController: null, // in-flight convergence request
+  last: null, // last interpolate results
+  lastKey: null, // the inputs those results belong to
+  conv: null, // last convergence data
+};
 
 // ---------------------------------------------------------------- helpers
 
@@ -153,6 +161,14 @@ function readParams() {
     params[spec.name] = spec.kind === "choice" ? input.value : Number(input.value);
   }
   return params;
+}
+
+/** n as typed, clamped to [1, max_n] of the selected method; the field shows what is used. */
+function currentN() {
+  const spec = state.methods[$("method").value];
+  const n = Math.min(Math.max(1, Math.round(Number($("n").value) || 1)), spec.max_n);
+  if (String(n) !== $("n").value) $("n").value = n;
+  return n;
 }
 
 function updateNLimits() {
@@ -309,7 +325,8 @@ function drawStats(results) {
     box.append(stat("max |f − p|" + who, fmt(r.max_error), null, color));
     if (!many) box.append(stat("L2 error", fmt(r.l2_error)));
     if (!many && state.methods[r.method].has_bound) {
-      box.append(stat("Error bound", fmt(r.bound), r.bound_note || "max|f⁽ⁿ⁺¹⁾|/(n+1)! · max|ω|"));
+      const note = r.bound_note || `max|f⁽ⁿ⁺¹⁾|/(n+1)! · max|ω|, exact arithmetic; rounding adds ~${fmt(r.rounding_floor)}`;
+      box.append(stat("Error bound (estimate)", fmt(r.bound), note));
     }
     if (!many && r.extras.condition_number !== undefined) {
       box.append(stat("cond(M)", fmt(r.extras.condition_number), `ε = ${fmt(r.extras.epsilon)}`));
@@ -332,8 +349,9 @@ async function runInterpolate() {
   if (!state.catalogue) return;
   state.controller?.abort();
   const controller = (state.controller = new AbortController());
-  const n = Number($("n").value);
+  const n = currentN();
   const common = { ...problem(), n, points: 600 };
+  const key = JSON.stringify({ ...problem(), n, choice: selectedChoices()[0] });
   document.body.classList.add("busy");
   try {
     const results = await Promise.all(
@@ -343,6 +361,7 @@ async function runInterpolate() {
       }),
     );
     state.last = results;
+    state.lastKey = key;
     setStatus("");
     $("expr").removeAttribute("aria-invalid");
     katexInto($("expr-preview"), "f(x) = " + results[0].expr_latex);
@@ -371,15 +390,22 @@ async function runConvergence() {
     return;
   }
   const choices = selectedChoices();
+  state.convController?.abort();
+  const controller = (state.convController = new AbortController());
   document.body.classList.add("busy");
   try {
-    const data = await api("/api/convergence", { ...problem(), methods: choices, n_values: nValues });
+    const data = await api(
+      "/api/convergence",
+      { ...problem(), methods: choices, n_values: nValues },
+      controller.signal,
+    );
     setStatus("");
+    state.conv = data;
     drawConvergence(data);
   } catch (err) {
-    setStatus(err.message, "error");
+    if (err.name !== "AbortError") setStatus(err.message, "error");
   } finally {
-    document.body.classList.remove("busy");
+    if (state.convController === controller) document.body.classList.remove("busy");
   }
 }
 
@@ -424,9 +450,11 @@ function drawConvergence(data) {
 
 async function runCheck() {
   const c = selectedChoices()[0];
+  const n = currentN();
+  const key = JSON.stringify({ ...problem(), n, choice: c });
   const box = $("check-result");
   try {
-    const r = await api("/api/evaluate", { ...problem(), ...c, n: Number($("n").value), x0: Number($("x0").value) });
+    const r = await api("/api/evaluate", { ...problem(), ...c, n, x0: Number($("x0").value) });
     setStatus("");
     box.replaceChildren(
       stat("f(x₀)", fmt(r.f)),
@@ -434,9 +462,14 @@ async function runCheck() {
       stat("|f(x₀) − p(x₀)|", fmt(r.abs_error)),
       stat("Relative error", fmt(r.rel_error)),
     );
-    if (state.last?.[0]?.bound !== null && state.last?.[0]?.bound !== undefined) {
-      const ok = r.abs_error !== null && r.abs_error <= state.last[0].bound;
-      box.append(stat("Within the error bound?", ok ? "Yes" : "No", `bound ${fmt(state.last[0].bound)}`));
+    // only compare with a bound computed for exactly these inputs
+    const last = state.lastKey === key ? state.last[0] : null;
+    if (last && last.bound !== null) {
+      const tolerance = last.bound + (last.rounding_floor || 0);
+      const ok = r.abs_error !== null && r.abs_error <= tolerance;
+      box.append(
+        stat("Within the error bound?", ok ? "Yes" : "No", `bound ${fmt(last.bound)} + rounding ~${fmt(last.rounding_floor)}`),
+      );
     }
   } catch (err) {
     setStatus(err.message, "error");
@@ -480,7 +513,7 @@ function selectTab(id) {
   }
   // Plotly needs a resize once a hidden chart becomes visible
   window.dispatchEvent(new Event("resize"));
-  if (id === "tab-conv" && !$("plot-conv").data) runConvergence();
+  if (id === "tab-conv" && !state.conv) runConvergence();
 }
 
 function applyTheme(theme) {
@@ -490,8 +523,9 @@ function applyTheme(theme) {
   } catch (_) {
     /* storage unavailable: theme just isn't remembered */
   }
+  // redraw from the data already on the page: only the colours change
   if (state.last) drawResults(state.last);
-  if ($("plot-conv").data) runConvergence();
+  if (state.conv) drawConvergence(state.conv);
 }
 
 // ---------------------------------------------------------------- start
@@ -539,8 +573,9 @@ async function init() {
     $("n-range").value = Math.min(Number($("n").value), Number($("n-range").max));
     scheduleRun();
   });
+  $("n").addEventListener("change", currentN); // show the clamped value once editing ends
   $("conv-run").addEventListener("click", runConvergence);
-  $("conv-metric").addEventListener("change", runConvergence);
+  $("conv-metric").addEventListener("change", () => state.conv && drawConvergence(state.conv));
   $("runge-demo").addEventListener("click", () => {
     selectTab("tab-conv");
     runRungeDemo();

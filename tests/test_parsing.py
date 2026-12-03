@@ -17,7 +17,6 @@ from nummath.service.parsing import MAX_LENGTH, X, parse_function
         ("x**2", 3.0, 9.0),
         ("1e-3*x", 2.0, 2e-3),
         ("ln(x+2)", 0.0, np.log(2)),
-        ("SIN(x)", 1.0, np.sin(1)),
         ("(x+1)(x-1)", 3.0, 8.0),
         ("-x^2", 2.0, -4.0),
         ("abs(x)", -2.0, 2.0),
@@ -75,6 +74,13 @@ def test_derivative_and_latex():
         "99999999999999999999",
         "x" * (MAX_LENGTH + 1),
         "(-8)^(1/3)",
+        "SIN(x)",  # names are case-sensitive
+        "Pi*x",
+        "E^x",
+        "(x^2).exp",  # attribute access
+        "x.e1",
+        "x*sin",  # a function used as a value
+        "heaviside*x",
     ],
 )
 def test_rejected_inputs(text):
@@ -101,3 +107,23 @@ def test_undefined_points_give_nan_not_warnings():
     with np.errstate(all="raise"):
         y = f(np.array([-1.0, 0.0, 1.0]))
     assert np.isnan(y[0]) and not np.isfinite(y[1]) and y[2] == 0
+
+
+def test_error_messages_do_not_leak_internals():
+    with pytest.raises(ValueError) as info:
+        parse_function("heaviside*x")
+    assert "0x" not in str(info.value) and "lambda" not in str(info.value)
+
+
+def test_callable_and_derivatives_are_cached():
+    f = parse_function("sin(x)^2")
+    f(np.array([0.1]))
+    assert f.derivative() is f.derivative()
+    assert f._cache["f"] is not None
+
+
+@pytest.mark.parametrize("text,order", [("heaviside(x)", 1), ("sign(x)", 1), ("abs(x)", 2)])
+def test_derivative_of_non_smooth_function_raises(text, order):
+    # abs(x)' = sign(x) is still a function; abs(x)'' involves a Dirac delta
+    with pytest.raises(ValueError, match="not differentiable"):
+        parse_function(text).derivative(order)

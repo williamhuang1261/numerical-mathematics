@@ -354,7 +354,8 @@ def derivative_bound(f: ParsedFunction, order: int, a: float, b: float):
 
     The derivative is taken symbolically one order at a time, within a time and
     size budget (high-order derivatives of some expressions grow very fast).
-    The maximum is estimated on a fine grid, so the bound is an estimate too.
+    The maximum is sampled on a fine grid, so it is an estimate (it can miss a
+    sharp peak between grid points).
     """
     if order > BOUND_MAX_ORDER:
         return None, f"only computed for n + 1 ≤ {BOUND_MAX_ORDER}"
@@ -376,7 +377,12 @@ def derivative_bound(f: ParsedFunction, order: int, a: float, b: float):
 
 
 def error_bound(method: str, f: ParsedFunction, nodes: np.ndarray, a: float, b: float):
-    """Classical bound max|f^(n+1)| / (n+1)! * max|omega| for global polynomials."""
+    """Classical estimate max|f^(n+1)| / (n+1)! * max|omega| for global polynomials.
+
+    This bounds the error in exact arithmetic; the computed interpolant also
+    carries rounding error (see ``rounding_floor``). Since max|f^(n+1)| is
+    sampled on a grid, the value is an estimate of the bound.
+    """
     if not METHODS[method].has_bound:
         return None, "no classical bound for this method"
     m, reason = derivative_bound(f, nodes.size, a, b)
@@ -384,3 +390,10 @@ def error_bound(method: str, f: ParsedFunction, nodes: np.ndarray, a: float, b: 
         return None, reason
     bound = interpolation_error_bound(m, nodes, a, b)
     return (bound if math.isfinite(bound) else None), (None if math.isfinite(bound) else "overflow")
+
+
+def rounding_floor(fx: np.ndarray) -> float:
+    """Error level that floating-point evaluation alone can reach, ~100 eps max|f|.
+
+    An exact-arithmetic bound below this cannot be checked numerically."""
+    return float(100 * np.finfo(float).eps * np.max(np.abs(fx), initial=0.0))

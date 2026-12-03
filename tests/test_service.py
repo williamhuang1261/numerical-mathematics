@@ -1,3 +1,5 @@
+import time
+
 import numpy as np
 import pytest
 from fastapi.testclient import TestClient
@@ -191,6 +193,50 @@ def test_bad_input_gives_readable_422(path, body, message):
     r = post(path, body)
     assert r.status_code == 422
     assert message in r.json()["detail"]
+
+
+@pytest.mark.parametrize(
+    "method,params",
+    [("hermite", {}), ("cubic_spline", {"bc": "clamped"}), ("rbf_optimized", {})],
+)
+@pytest.mark.parametrize("expr", ["heaviside(x)", "sign(x)"])
+def test_methods_needing_f_prime_reject_non_smooth_functions(method, params, expr):
+    # used to be a 500: the lambdified derivative contained DiracDelta
+    r = post("/api/interpolate", {"expr": expr, "a": -1, "b": 1, "n": 6, "method": method,
+                                  "params": params})  # fmt: skip
+    assert r.status_code == 422 and "not differentiable" in r.json()["detail"]
+
+
+def test_bound_reports_rounding_floor():
+    # exact-arithmetic bound far below what floating point can reach: the floor explains it
+    j = post("/api/interpolate", {"expr": "exp(x)", "a": -1, "b": 1, "n": 30,
+                                  "method": "barycentric"}).json()  # fmt: skip
+    assert j["bound"] < 1e-30 < j["max_error"]
+    assert j["max_error"] <= j["bound"] + j["rounding_floor"]
+
+
+def test_convergence_deduplicates_and_sorts_n():
+    body = {**RUNGE, "n_values": [8, 4, 8, 4], "methods": [{"method": "barycentric"}]}
+    j = post("/api/convergence", body).json()
+    assert j["n_values"] == [4, 8] and len(j["series"][0]["max_error"]) == 2
+
+
+def test_convergence_time_budget(monkeypatch):
+    monkeypatch.setattr("nummath.service.app.CONVERGENCE_BUDGET", -1.0)
+    body = {**RUNGE, "n_values": [4, 8], "methods": [{"method": "barycentric"}]}
+    s = post("/api/convergence", body).json()["series"][0]
+    assert s["max_error"] == [None, None] and all("skipped" in n for n in s["notes"])
+
+
+def test_expensive_convergence_request_stays_fast():
+    # review: 4 x rbf_optimized x 25 n-values with a long expression took 160 s
+    # (f was re-lambdified on every call)
+    expr = "exp(sin(x)*cos(x^2))*tan(x)/(1+x^2)^x+log(2+sin(3x))*sqrt(2+cos(x))"
+    body = {"expr": expr, "a": -1, "b": 1, "n_values": [20] * 25,
+            "methods": [{"method": "rbf_optimized", "params": {"iterations": 300}}] * 4}  # fmt: skip
+    start = time.monotonic()
+    assert post("/api/convergence", body).status_code == 200
+    assert time.monotonic() - start < 10
 
 
 def test_clamped_spline_needs_derivative_at_ends():

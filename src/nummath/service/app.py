@@ -5,6 +5,7 @@ functions). For local development the static frontend in ``public/`` is also
 served at /, so ``uvicorn api.index:app`` runs the whole site.
 """
 
+import time
 from pathlib import Path
 from typing import Annotated
 
@@ -19,10 +20,19 @@ from nummath import nodes as node_types
 from nummath._validation import finite_interval
 from nummath.errors import l2_error, max_norm_error
 from nummath.service.parsing import MAX_LENGTH, ParsedFunction, parse_function
-from nummath.service.registry import METHODS, build, error_bound, validate_choice
+from nummath.service.registry import (
+    METHODS,
+    build,
+    error_bound,
+    rounding_floor,
+    validate_choice,
+)
 
 MAX_POINTS = 2000
 MAX_CONVERGENCE_RUNS = 100
+# total compute time for one convergence request (Vercel stops functions at 30 s);
+# entries not reached in time are reported as skipped
+CONVERGENCE_BUDGET = 15.0
 PUBLIC_DIR = Path(__file__).resolve().parents[3] / "public"
 
 NODE_TYPE_NAMES = {
@@ -155,6 +165,7 @@ def interpolate(req: InterpolateRequest) -> dict:
         "l2_error": _json_float(err_l2),
         "bound": _json_float(bound),
         "bound_note": bound_note,
+        "rounding_floor": _json_float(rounding_floor(fx)),
         "extras": built.extras,
         "warnings": warnings,
     }
@@ -185,23 +196,27 @@ def evaluate(req: EvaluateRequest) -> dict:
 def convergence(req: ConvergenceRequest) -> dict:
     """Max-norm and L2 error against n for up to four methods."""
     f, a, b = _setup(req)
-    if len(req.methods) * len(req.n_values) > MAX_CONVERGENCE_RUNS:
+    n_values = sorted(set(req.n_values))
+    if len(req.methods) * len(n_values) > MAX_CONVERGENCE_RUNS:
         raise ValueError(f"at most {MAX_CONVERGENCE_RUNS} (method, n) combinations")
     for choice in req.methods:  # configuration errors fail the whole request
         validate_choice(choice.method, choice.node_type, choice.params)
+    deadline = time.monotonic() + CONVERGENCE_BUDGET
     series = []
     for choice in req.methods:
         max_errors, l2_errors, notes = [], [], []
-        for n in req.n_values:
+        for n in n_values:
             # per-n problems (n above the method's limit, f undefined at a node)
             # are reported as notes so the rest of the curve still shows
-            try:
-                built = build(choice.method, f, a, b, n, choice.node_type, choice.params)
-                err_max, err_l2 = _errors(f, built.interpolant, a, b, req.points)
-                note = None
-            except ValueError as exc:
-                err_max = err_l2 = None
-                note = str(exc)
+            err_max = err_l2 = note = None
+            if time.monotonic() > deadline:
+                note = "skipped: time budget for this request used up"
+            else:
+                try:
+                    built = build(choice.method, f, a, b, n, choice.node_type, choice.params)
+                    err_max, err_l2 = _errors(f, built.interpolant, a, b, req.points)
+                except ValueError as exc:
+                    note = str(exc)
             max_errors.append(_json_float(err_max))
             l2_errors.append(_json_float(err_l2))
             notes.append(note)
@@ -216,7 +231,7 @@ def convergence(req: ConvergenceRequest) -> dict:
                 "notes": notes,
             }
         )
-    return {"n_values": req.n_values, "series": series}
+    return {"n_values": n_values, "series": series}
 
 
 if PUBLIC_DIR.is_dir():  # local development: serve the frontend too

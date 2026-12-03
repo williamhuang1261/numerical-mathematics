@@ -10,7 +10,8 @@ instead of starting an exact or arbitrary-precision computation in SymPy.
 """
 
 import re
-from dataclasses import dataclass
+import warnings
+from dataclasses import dataclass, field
 
 import numpy as np
 import sympy as sp
@@ -68,16 +69,34 @@ _PARSER_GLOBALS = {
 
 @dataclass(frozen=True)
 class ParsedFunction:
-    """A parsed f(x): the SymPy expression and a vectorised NumPy callable."""
+    """A parsed f(x): the SymPy expression and a vectorised NumPy callable.
+
+    The callable and the derivatives are built once and cached: lambdify is
+    far more expensive than evaluating the result.
+    """
 
     text: str
     expr: sp.Expr
+    _cache: dict = field(default_factory=dict, compare=False, repr=False)
 
     def __call__(self, x) -> np.ndarray:
-        return lambdify_expr(self.expr)(x)
+        if "f" not in self._cache:
+            self._cache["f"] = lambdify_expr(self.expr)
+        return self._cache["f"](x)
 
     def derivative(self, order: int = 1) -> "ParsedFunction":
-        return ParsedFunction(f"d^{order}/dx^{order} ({self.text})", sp.diff(self.expr, X, order))
+        """f^(order) as a ParsedFunction. Raises ValueError if f is not that
+        smooth (the derivative involves Dirac deltas, e.g. for heaviside or sign)."""
+        key = ("d", order)
+        if key not in self._cache:
+            d = sp.diff(self.expr, X, order)
+            if d.has(sp.DiracDelta, sp.Derivative, sp.Subs):
+                raise ValueError(
+                    "this method needs f' but f is not differentiable everywhere "
+                    "(e.g. heaviside or sign)"
+                )
+            self._cache[key] = ParsedFunction(f"d^{order}/dx^{order} ({self.text})", d)
+        return self._cache[key]
 
     @property
     def latex(self) -> str:
@@ -102,10 +121,13 @@ def _check_text(text: str) -> None:
         if len(number.replace(".", "").split("e")[0].split("E")[0]) > MAX_NUMBER_DIGITS:
             raise ValueError(f"numbers may have at most {MAX_NUMBER_DIGITS} digits")
     # identifiers that are not part of a number (e.g. the 'e' in 1e5)
-    for name in _IDENTIFIER.findall(_NUMBER.sub(" ", text)):
-        if name.lower() not in ALLOWED_NAMES and name not in ALLOWED_NAMES:
+    without_numbers = _NUMBER.sub(" ", text)
+    if "." in without_numbers:
+        raise ValueError("'.' may only appear inside a number")
+    for name in _IDENTIFIER.findall(without_numbers):
+        if name not in ALLOWED_NAMES:
             allowed = ", ".join(sorted(ALLOWED_NAMES))
-            raise ValueError(f"unknown name '{name}'. Allowed: {allowed}")
+            raise ValueError(f"unknown name '{name}' (names are lowercase). Allowed: {allowed}")
 
 
 def _fold_constants(expr: sp.Basic) -> sp.Basic:
@@ -133,19 +155,25 @@ def _fold_constants(expr: sp.Basic) -> sp.Basic:
 def parse_function(text: str) -> ParsedFunction:
     """Parse ``text`` into a function of x, or raise ValueError with a readable message."""
     _check_text(text)
-    local = dict(ALLOWED_NAMES)
-    local.update({name.upper(): obj for name, obj in FUNCTIONS.items()})
     try:
-        expr = parse_expr(
-            text,
-            local_dict=local,
-            global_dict=dict(_PARSER_GLOBALS),
-            transformations=_TRANSFORMATIONS,
-            evaluate=False,
-        )
-        if not isinstance(expr, sp.Expr):
-            raise ValueError("the input is not a mathematical expression")  # noqa: TRY004
-        expr = _fold_constants(expr)
+        with warnings.catch_warnings():
+            # e.g. "x*sin" (a function used as a value) is only a SymPy deprecation
+            # warning: treat it as the error it is
+            warnings.simplefilter("error")
+            expr = parse_expr(
+                text,
+                local_dict=dict(ALLOWED_NAMES),
+                global_dict=dict(_PARSER_GLOBALS),
+                transformations=_TRANSFORMATIONS,
+                evaluate=False,
+            )
+            if not isinstance(expr, sp.Expr):
+                raise ValueError("the input is not a mathematical expression")  # noqa: TRY004
+            expr = _fold_constants(expr)
+    except sp.SympifyError:
+        raise ValueError(
+            "could not read the function (is a function missing its argument?)"
+        ) from None
     except ValueError:
         raise
     except ZeroDivisionError:
