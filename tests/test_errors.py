@@ -79,7 +79,7 @@ def test_bound_survives_large_n():
     assert 0 < tiny < 1e-300
     huge = interpolation_error_bound(1e300, nodes.equidistant(300, -100, 100), -100, 100)
     assert np.isfinite(huge) and huge > 1e200
-    overflow = interpolation_error_bound(1e308, nodes.equidistant(400, -100, 100), -100, 100)
+    overflow = interpolation_error_bound(1.0, nodes.equidistant(400, -1e4, 1e4), -1e4, 1e4)
     assert overflow == np.inf
     assert interpolation_error_bound(0.0, [0, 1], 0, 1) == 0.0
     with pytest.raises(ValueError):
