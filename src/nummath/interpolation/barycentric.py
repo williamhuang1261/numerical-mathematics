@@ -32,8 +32,11 @@ class BarycentricInterpolator(Interpolator):
             c = self.weights / diff
             p = (c @ self.values) / c.sum(axis=1)
         # at (or within underflow distance of) a node the formula is 0/0 or
-        # inf/inf: return the data at the nearest node
-        bad = ~np.isfinite(p)
-        nearest = np.argmin(np.abs(diff[bad]), axis=1)
-        p[bad] = self.values[nearest]
+        # inf/inf: return the data at the nearest node. Only do so when x
+        # really is that close, so a genuine overflow far away stays non-finite
+        dist = np.abs(diff)
+        nearest = np.argmin(dist, axis=1)
+        span = self.nodes.max() - self.nodes.min() or 1.0
+        at_node = ~np.isfinite(p) & (dist[np.arange(x.size), nearest] <= 1e-12 * span)
+        p[at_node] = self.values[nearest[at_node]]
         return p
