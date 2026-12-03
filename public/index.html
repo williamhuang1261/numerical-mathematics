@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Interpolation Lab</title>
+  <meta name="description" content="Interactive interpolation methods implemented from scratch in Python: type a function, pick a method, and check the error numerically.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M3 24 C 9 4, 15 4, 16 16 S 23 28, 29 8' fill='none' stroke='%232a78d6' stroke-width='3' stroke-linecap='round'/></svg>">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.css">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/KaTeX/0.16.9/katex.min.js"></script>
+  <script defer src="https://cdnjs.cloudflare.com/ajax/libs/plotly.js/3.7.0/plotly-basic.min.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="title-block">
+      <h1>Interpolation Lab</h1>
+      <p class="subtitle">Interpolation methods from a numerical mathematics course, implemented from scratch with NumPy. Type a function, choose a method, and check the error.</p>
+    </div>
+    <nav class="header-links">
+      <a href="https://github.com/williamhuang1261/numerical-mathematics" target="_blank" rel="noopener">Source on GitHub</a>
+      <a href="/api/docs" target="_blank" rel="noopener">API docs</a>
+      <button type="button" id="theme-toggle" class="ghost" aria-label="Toggle dark mode">Theme</button>
+    </nav>
+  </header>
+
+  <main class="layout">
+    <aside class="controls" aria-label="Problem and method">
+      <section class="panel">
+        <h2>Function</h2>
+        <label class="field">
+          <span>f(x) =</span>
+          <input id="expr" type="text" spellcheck="false" autocomplete="off" value="1/(1+25x^2)" aria-describedby="expr-help">
+        </label>
+        <p id="expr-help" class="help">Use x, + − * / ^, sin cos tan exp log sqrt abs, sinh cosh tanh, heaviside, pi, e. Implicit products like <code>2x sin(pi x)</code> work.</p>
+        <div id="expr-preview" class="expr-preview" aria-live="polite"></div>
+        <div class="presets" role="group" aria-label="Example functions"></div>
+        <div class="row">
+          <label class="field"><span>a</span><input id="a" type="number" step="any" value="-1"></label>
+          <label class="field"><span>b</span><input id="b" type="number" step="any" value="1"></label>
+        </div>
+      </section>
+
+      <section class="panel">
+        <h2>Method</h2>
+        <label class="field"><span>Method</span><select id="method"></select></label>
+        <label class="field"><span>Nodes</span><select id="node-type"></select></label>
+        <label class="field">
+          <span>n <small id="n-meaning"></small></span>
+          <div class="n-input">
+            <input id="n-range" type="range" min="1" max="60" value="10" aria-label="n slider">
+            <input id="n" type="number" min="1" value="10" aria-label="n">
+          </div>
+        </label>
+        <div id="params"></div>
+      </section>
+
+      <section class="panel">
+        <h2>Compare with</h2>
+        <p class="help">Overlay up to two more methods. Each keeps its own node type.</p>
+        <div id="compare-rows"></div>
+      </section>
+    </aside>
+
+    <section class="results" aria-label="Results">
+      <div class="tabs" role="tablist">
+        <button role="tab" id="tab-interp" aria-selected="true" aria-controls="panel-interp">Interpolant</button>
+        <button role="tab" id="tab-conv" aria-selected="false" aria-controls="panel-conv">Convergence</button>
+        <button role="tab" id="tab-check" aria-selected="false" aria-controls="panel-check">Check a point</button>
+      </div>
+
+      <div id="status" class="status" role="status" aria-live="polite" hidden></div>
+
+      <div id="panel-interp" role="tabpanel" aria-labelledby="tab-interp">
+        <div id="stats" class="stats"></div>
+        <ul id="warnings" class="warnings" hidden></ul>
+        <figure class="chart">
+          <figcaption>f and the interpolant on [a, b]</figcaption>
+          <div id="plot-main" class="plot"></div>
+        </figure>
+        <figure class="chart">
+          <figcaption>Pointwise error |f(x) − p(x)| (log scale)</figcaption>
+          <div id="plot-error" class="plot plot-short"></div>
+        </figure>
+        <details id="math" class="math">
+          <summary>How this method works</summary>
+          <div id="math-body"></div>
+        </details>
+      </div>
+
+      <div id="panel-conv" role="tabpanel" aria-labelledby="tab-conv" hidden>
+        <div class="conv-controls">
+          <label class="field"><span>n from</span><input id="conv-from" type="number" min="1" value="2"></label>
+          <label class="field"><span>to</span><input id="conv-to" type="number" min="1" value="40"></label>
+          <label class="field"><span>step</span><input id="conv-step" type="number" min="1" value="2"></label>
+          <label class="field"><span>Error</span>
+            <select id="conv-metric"><option value="max_error">max |f − p|</option><option value="l2_error">L2 norm</option></select>
+          </label>
+          <button type="button" id="conv-run" class="primary">Run</button>
+          <button type="button" id="runge-demo" class="ghost">Runge phenomenon demo</button>
+        </div>
+        <p class="help">Uses the method above plus the comparison methods. At most 30 values of n.</p>
+        <figure class="chart">
+          <figcaption>Error against n (log scale)</figcaption>
+          <div id="plot-conv" class="plot"></div>
+        </figure>
+        <div class="table-wrap"><table id="conv-table"></table></div>
+      </div>
+
+      <div id="panel-check" role="tabpanel" aria-labelledby="tab-check" hidden>
+        <p class="help">Evaluate the interpolant of the method above at a point and compare it with the exact value of f.</p>
+        <div class="row check-row">
+          <label class="field"><span>x₀</span><input id="x0" type="number" step="any" value="0.3"></label>
+          <button type="button" id="check-run" class="primary">Evaluate</button>
+        </div>
+        <div id="check-result" class="stats"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <p>Built on a Python library of interpolation methods (Lagrange, barycentric, Newton, Hermite, piecewise, splines, RBF and node optimisation), tested against SciPy. The page only shows [a, b]: no extrapolation.</p>
+  </footer>
+</body>
+</html>
