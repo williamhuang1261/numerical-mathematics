@@ -98,6 +98,8 @@ def test_unsorted_knots_and_shapes():
         {"bc": "clamped", "derivatives": (1.0,)},
         {"bc": "clamped", "derivatives": (1.0, np.inf)},
         {"bc": "natural", "derivatives": (1.0, 2.0)},
+        {"bc": "clamped", "derivatives": 5.0},
+        {"bc": "clamped", "derivatives": ((1.0, 2.0), (3.0, 4.0))},
     ],
 )
 def test_invalid_boundary_conditions(kwargs):
@@ -109,3 +111,55 @@ def test_invalid_boundary_conditions(kwargs):
 def test_needs_two_knots(spline):
     with pytest.raises(ValueError):
         spline([0.0], [1.0])
+
+
+def _error_on(spline, a, b):
+    def f(s):
+        return np.sin(3 * (s - a) / (b - a))
+
+    x = np.linspace(a, b, 21)
+    s = spline(x, f(x))
+    np.testing.assert_allclose(s(x), f(x), atol=1e-14)
+    return max_norm_error(f, s, a, b)
+
+
+@pytest.mark.parametrize("spline", [LinearSpline, CubicSpline])
+@pytest.mark.parametrize(
+    "a,b", [(0, 1e-200), (0, 1e-300), (1e300, 1.5e300), (-1e154, 1e154), (-1e300, 1e300)]
+)
+def test_extreme_intervals_match_unit_interval(spline, a, b):
+    # a spline is invariant under affine changes of x: the error on [a, b]
+    # must equal the error of the same problem on [0, 1]
+    assert _error_on(spline, a, b) == pytest.approx(_error_on(spline, 0, 1), rel=1e-6)
+
+
+@pytest.mark.parametrize("spline", [LinearSpline, CubicSpline])
+def test_huge_values(spline):
+    y = np.array([1e308, -1e308, 1e308])
+    s = spline([0, 1, 2], y)
+    np.testing.assert_allclose(s([0, 1, 2]), y)
+    assert np.all(np.isfinite(s(np.linspace(0, 2, 11))))
+
+
+def test_clamped_scaling_on_tiny_interval():
+    a, b = 0.0, 1e-100
+
+    def f(x):
+        return np.exp(x * 1e100)
+
+    x = np.linspace(a, b, 17)
+    s = CubicSpline(x, f(x), "clamped", (1e100, np.e * 1e100))
+    assert max_norm_error(f, s, a, b) < 1e-5
+    # second derivatives reported in the original units: f'' = 1e200 * exp
+    np.testing.assert_allclose(s.second_derivatives, 1e200 * f(x), rtol=1e-2)
+
+
+def test_clamped_derivative_overflowing_scaled_units_rejected():
+    with pytest.raises(ValueError):
+        CubicSpline([-1e300, 0, 1e300], [0, 1, 0], "clamped", (1e300, 0.0))
+
+
+@pytest.mark.parametrize("spline", [LinearSpline, CubicSpline])
+def test_near_coincident_knots_rejected(spline):
+    with pytest.raises(ValueError):
+        spline([0, 5e-324, 1], [0, 1, 0])

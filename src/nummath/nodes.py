@@ -4,23 +4,16 @@ All generators return ``n + 1`` nodes (so that a degree-``n`` polynomial is
 determined by them) in increasing order on the interval ``[a, b]``.
 """
 
-import operator
-
 import numpy as np
+
+from nummath._validation import positive_int
 
 MAX_DEGREE = 10_000
 
 
 def _check_args(n: int, a: float, b: float) -> int:
     """Validate the arguments of a node generator and return n as an int."""
-    try:
-        if isinstance(n, (bool, np.bool_)):
-            raise TypeError
-        n = operator.index(n)
-    except TypeError:
-        raise ValueError(f"n must be an integer, got {n!r}") from None
-    if not 1 <= n <= MAX_DEGREE:
-        raise ValueError(f"n must be between 1 and {MAX_DEGREE}, got {n}")
+    n = positive_int(n, "n", MAX_DEGREE)
     if not (np.isfinite(a) and np.isfinite(b)) or not a < b or not np.isfinite(b - a):
         raise ValueError(f"need finite a < b with finite b - a, got a={a!r}, b={b!r}")
     return n

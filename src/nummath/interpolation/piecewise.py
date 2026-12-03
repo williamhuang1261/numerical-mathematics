@@ -3,6 +3,7 @@
 import numpy as np
 
 from nummath import nodes as node_types
+from nummath._validation import positive_int
 from nummath.interpolation.barycentric import BarycentricInterpolator
 from nummath.interpolation.base import Interpolator
 
@@ -12,12 +13,22 @@ def piecewise_nodes(K: int, n: int, a: float = -1.0, b: float = 1.0, kind="equid
     n + 1 nodes of the given ``kind`` (any node type that includes both
     endpoints). Neighbouring subintervals share their common endpoint.
     """
-    if kind == "chebyshev_roots":
-        raise ValueError("piecewise nodes must include the subinterval endpoints")
+    if kind not in ("equidistant", "chebyshev_extrema"):
+        raise ValueError(
+            f"kind must be 'equidistant' or 'chebyshev_extrema' (nodes that include "
+            f"the subinterval endpoints), got {kind!r}"
+        )
+    K = positive_int(K, "K")
+    n = positive_int(n, "n")
+    if K * n > node_types.MAX_DEGREE:
+        raise ValueError(f"K * n must be at most {node_types.MAX_DEGREE}, got {K * n}")
     generate = node_types.NODE_TYPES[kind]
     v = node_types.equidistant(K, a, b)  # subinterval boundaries v_0, ..., v_K
     pieces = [generate(n, v[k], v[k + 1])[:-1] for k in range(K)]
-    return np.concatenate([*pieces, [b]])
+    x = np.concatenate([*pieces, [b]])
+    if not np.all(np.diff(x) > 0):
+        raise ValueError(f"[{a}, {b}] is too small to hold {x.size} distinct nodes")
+    return x
 
 
 class PiecewisePolynomialInterpolator(Interpolator):
@@ -34,9 +45,7 @@ class PiecewisePolynomialInterpolator(Interpolator):
     """
 
     def __init__(self, nodes, values, degree: int = 1):
-        if int(degree) != degree or degree < 1:
-            raise ValueError(f"degree must be a positive integer, got {degree!r}")
-        self.piece_degree = int(degree)
+        self.piece_degree = positive_int(degree, "degree")
         super().__init__(nodes, values)
 
     def _fit(self) -> None:

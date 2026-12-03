@@ -28,36 +28,57 @@ def solve_tridiagonal(lower, diag, upper, rhs) -> np.ndarray:
     return x
 
 
-class _Spline(Interpolator):
-    """Shared set-up: sorted knots and locating the interval of each point."""
+# knots closer than this, relative to the knot span, are rejected
+MIN_RELATIVE_SPACING = 1e-12
 
-    def _sort(self) -> tuple[np.ndarray, np.ndarray]:
+
+class _Spline(Interpolator):
+    """Shared set-up for splines.
+
+    Knots are sorted and mapped to t in [-1, 1], and the data are divided by
+    max |y|, so the spline equations never see the raw scale of x or y: this
+    keeps them free of overflow on tiny or huge intervals and for huge values.
+    """
+
+    def _prepare(self) -> tuple[np.ndarray, np.ndarray]:
         if self.nodes.size < 2:
             raise ValueError("a spline needs at least 2 nodes")
         order = np.argsort(self.nodes)
-        self._x, self._y = self.nodes[order], self.values[order]
-        return self._x, self._y
+        x, y = self.nodes[order], self.values[order]
+        self._center = 0.5 * x[0] + 0.5 * x[-1]
+        self._half_width = 0.5 * x[-1] - 0.5 * x[0]
+        self._t = self._to_unit(x)
+        if not np.all(np.diff(self._t) > 2 * MIN_RELATIVE_SPACING):
+            raise ValueError("knots are too close together relative to the knot span")
+        self._y_scale = np.max(np.abs(y)) or 1.0
+        self._ys = y / self._y_scale
+        return self._t, self._ys
 
-    def _interval(self, x: np.ndarray) -> np.ndarray:
+    def _to_unit(self, x: np.ndarray) -> np.ndarray:
+        return (x - self._center) / self._half_width
+
+    def _interval(self, t: np.ndarray) -> np.ndarray:
         # points outside [x_0, x_n] use the first / last piece (extrapolation)
-        i = np.searchsorted(self._x, x, side="right") - 1
-        return np.clip(i, 0, self._x.size - 2)
+        i = np.searchsorted(self._t, t, side="right") - 1
+        return np.clip(i, 0, self._t.size - 2)
 
 
 class LinearSpline(_Spline):
     """Piecewise linear interpolant ("connect the dots"). Error O(h^2)."""
 
     def _fit(self) -> None:
-        x, y = self._sort()
-        self.slopes = np.diff(y) / np.diff(x)
+        self._prepare()
 
     @property
     def degree(self) -> int:
         return 1
 
     def _evaluate(self, x: np.ndarray) -> np.ndarray:
-        i = self._interval(x)
-        return self._y[i] + self.slopes[i] * (x - self._x[i])
+        t = self._to_unit(x)
+        i = self._interval(t)
+        ts, ys = self._t, self._ys
+        s = (t - ts[i]) / (ts[i + 1] - ts[i])  # local coordinate, in [0, 1] inside
+        return ((1 - s) * ys[i] + s * ys[i + 1]) * self._y_scale
 
 
 class CubicSpline(_Spline):
@@ -78,16 +99,21 @@ class CubicSpline(_Spline):
     - ``"natural"``: M_0 = M_n = 0. Error O(h^2) near the ends unless
       f''(a) = f''(b) = 0, O(h^4) away from them.
     - ``"clamped"``: S'(a), S'(b) given by ``derivatives=(da, db)``. Error O(h^4).
+
+    The system is set up and solved in the scaled coordinates of ``_Spline``
+    (the spline is invariant under affine changes of x and scaling of y).
     """
 
     def __init__(self, nodes, values, bc: str = "natural", derivatives=None):
         if bc not in ("natural", "clamped"):
             raise ValueError(f"bc must be 'natural' or 'clamped', got {bc!r}")
         if bc == "clamped":
-            if derivatives is None or len(derivatives) != 2:
+            if derivatives is None:
                 raise ValueError("clamped splines need derivatives=(da, db)")
-            if not np.all(np.isfinite(np.asarray(derivatives, dtype=float))):
-                raise ValueError("derivatives must be finite")
+            d = np.asarray(derivatives, dtype=float)
+            if d.shape != (2,) or not np.all(np.isfinite(d)):
+                raise ValueError(f"derivatives must be two finite numbers, got {derivatives!r}")
+            derivatives = d
         elif derivatives is not None:
             raise ValueError("derivatives are only used with bc='clamped'")
         self.bc = bc
@@ -99,10 +125,10 @@ class CubicSpline(_Spline):
         return 3
 
     def _fit(self) -> None:
-        x, y = self._sort()
-        h = np.diff(x)
+        t, y = self._prepare()
+        h = np.diff(t)
         slope = np.diff(y) / h
-        n = x.size - 1
+        n = t.size - 1
         lower, upper = np.zeros(n), np.zeros(n)
         diag, rhs = np.ones(n + 1), np.zeros(n + 1)
         # interior rows i = 1, ..., n-1
@@ -111,20 +137,31 @@ class CubicSpline(_Spline):
         upper[1:] = h[1:]
         rhs[1:-1] = 6 * np.diff(slope)
         if self.bc == "clamped":
-            da, db = (float(d) for d in self.end_derivatives)
+            # dS/dt = half_width * dS/dx, then divide by the y scale
+            with np.errstate(over="ignore"):
+                da, db = self.end_derivatives * (self._half_width / self._y_scale)
+            if not (np.isfinite(da) and np.isfinite(db)):
+                raise ValueError("end derivatives are too large for this interval and data")
             diag[0], upper[0], rhs[0] = 2 * h[0], h[0], 6 * (slope[0] - da)
             lower[-1], diag[-1], rhs[-1] = h[-1], 2 * h[-1], 6 * (db - slope[-1])
         # natural: rows 0 and n stay M_0 = 0, M_n = 0
-        self.second_derivatives = solve_tridiagonal(lower, diag, upper, rhs)
+        self._M = solve_tridiagonal(lower, diag, upper, rhs)
+
+    @property
+    def second_derivatives(self) -> np.ndarray:
+        """S''(x_i) at the sorted knots, in the original units."""
+        return self._M * self._y_scale / self._half_width**2
 
     def _evaluate(self, x: np.ndarray) -> np.ndarray:
-        i = self._interval(x)
-        xs, ys, M = self._x, self._y, self.second_derivatives
-        h = xs[i + 1] - xs[i]
-        left, right = xs[i + 1] - x, x - xs[i]
-        return (
+        t = self._to_unit(x)
+        i = self._interval(t)
+        ts, ys, M = self._t, self._ys, self._M
+        h = ts[i + 1] - ts[i]
+        left, right = ts[i + 1] - t, t - ts[i]
+        s = (
             M[i] * left**3 / (6 * h)
             + M[i + 1] * right**3 / (6 * h)
             + (ys[i] / h - M[i] * h / 6) * left
             + (ys[i + 1] / h - M[i + 1] * h / 6) * right
         )
+        return s * self._y_scale

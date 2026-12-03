@@ -31,15 +31,42 @@ def test_piecewise_nodes_layout(kind):
     np.testing.assert_allclose(x[::4], [-1, 0, 1, 2])
 
 
-def test_piecewise_nodes_rejects_nodes_without_endpoints():
+@pytest.mark.parametrize(
+    "args,kwargs",
+    [
+        ((3, 2), {"kind": "chebyshev_roots"}),  # no endpoints: pieces would not join
+        ((3, 2), {"kind": "foo"}),
+        ((0, 2), {}),
+        ((3, 2.0), {}),
+        ((True, 2), {}),
+        ((10_000, 10_000), {}),
+        ((1000, 10, 0, 1e-320), {}),  # too small for distinct nodes
+    ],
+)
+def test_piecewise_nodes_invalid(args, kwargs):
     with pytest.raises(ValueError):
-        piecewise_nodes(3, 2, kind="chebyshev_roots")
+        piecewise_nodes(*args, **kwargs)
 
 
+def _error_on(a, b):
+    def f(s):
+        return np.cos(4 * (s - a) / (b - a))
+
+    x = piecewise_nodes(6, 3, a, b)
+    return max_norm_error(f, PiecewisePolynomialInterpolator(x, f(x), 3), a, b)
+
+
+@pytest.mark.parametrize("a,b", [(0, 1e-300), (1e300, 1.5e300), (-1e154, 1e154)])
+def test_extreme_intervals_match_unit_interval(a, b):
+    # same problem rescaled to [a, b]: same error as on [0, 1]
+    assert _error_on(a, b) == pytest.approx(_error_on(0, 1), rel=1e-6)
+
+
+@pytest.mark.parametrize("kind", ["equidistant", "chebyshev_extrema"])
 @pytest.mark.parametrize("n", [1, 2, 3, 4])
-def test_convergence_order_is_degree_plus_one(n):
+def test_convergence_order_is_degree_plus_one(n, kind):
     # error O(h^(n+1)) as the number of subintervals K doubles
-    orders = observed_order(np.exp, 0, 1, n, [4, 8, 16])
+    orders = observed_order(np.exp, 0, 1, n, [4, 8, 16], kind)
     assert orders[-1] == pytest.approx(n + 1, abs=0.3)
 
 
@@ -53,13 +80,19 @@ def test_no_runge_phenomenon():
     assert err_global > 1e3
 
 
-def test_interpolates_and_is_continuous():
+def test_interpolates_and_assigns_points_to_the_right_piece():
     x = piecewise_nodes(5, 3, 0, 2)
     p = PiecewisePolynomialInterpolator(x, np.sin(x), 3)
     np.testing.assert_allclose(p(x), np.sin(x), atol=1e-14)
-    eps = 1e-10
-    for v in x[3:-1:3]:  # interior breakpoints
-        assert p(v - eps) == pytest.approx(p(v + eps), abs=1e-8)
+    # each piece is used exactly on [v_k, v_{k+1}) (the last one also at b),
+    # and neighbouring pieces agree at the shared breakpoint
+    for k, piece in enumerate(p.pieces):
+        lo, hi = p.breakpoints[k], p.breakpoints[k + 1]
+        t = np.linspace(lo, hi, 9)[:-1]
+        np.testing.assert_array_equal(p(t), piece(t))
+        if k + 1 < len(p.pieces):
+            assert piece(hi) == pytest.approx(p.pieces[k + 1](hi), abs=1e-14)
+    assert p(2.0) == p.pieces[-1](2.0)
 
 
 def test_reproduces_polynomials_of_piece_degree():
@@ -80,7 +113,17 @@ def test_unsorted_nodes():
 
 
 @pytest.mark.parametrize(
-    "x,degree", [(nodes.equidistant(5), 2), ([0.0], 1), (nodes.equidistant(4), 0), ([0, 1], 1.5)]
+    "x,degree",
+    [
+        (nodes.equidistant(5), 2),
+        ([0.0], 1),
+        (nodes.equidistant(4), 0),
+        ([0, 1], 1.5),
+        ([0, 1], 1.0),
+        ([0, 1], True),
+        ([0, 1], np.inf),
+        ([0, 1], None),
+    ],
 )
 def test_invalid_layout(x, degree):
     with pytest.raises(ValueError):
