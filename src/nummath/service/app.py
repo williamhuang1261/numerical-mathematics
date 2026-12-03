@@ -53,11 +53,13 @@ app = FastAPI(
 
 @app.exception_handler(ValueError)
 async def value_error_handler(_: Request, exc: ValueError) -> JSONResponse:
+    """Bad user input (raised as ValueError throughout the library) -> 422 with the message."""
     return JSONResponse(status_code=422, content={"detail": str(exc)})
 
 
 @app.exception_handler(RequestValidationError)
 async def validation_error_handler(_: Request, exc: RequestValidationError) -> JSONResponse:
+    """Request-schema errors as one readable "field: message" string."""
     messages = []
     for err in exc.errors():
         where = ".".join(str(p) for p in err["loc"] if p != "body")
@@ -69,28 +71,38 @@ Params = dict[str, Annotated[str, Field(max_length=40)] | float | int]
 
 
 class Problem(BaseModel):
+    """The function to interpolate and the interval [a, b]."""
+
     expr: str = Field(max_length=MAX_LENGTH, examples=["1/(1+25x^2)"])
     a: float = Field(examples=[-1.0])
     b: float = Field(examples=[1.0])
 
 
 class MethodChoice(BaseModel):
+    """A method from /api/methods, a node type it supports, and its parameters."""
+
     method: str = Field(examples=["barycentric"])
     node_type: str = Field("chebyshev_extrema", examples=["chebyshev_extrema"])
     params: Params = Field(default_factory=dict)
 
 
 class InterpolateRequest(Problem, MethodChoice):
+    """Interpolate with resolution n; f and p are returned on ``points`` grid points."""
+
     n: int = Field(examples=[10])
     points: int = Field(500, ge=50, le=MAX_POINTS)
 
 
 class EvaluateRequest(Problem, MethodChoice):
+    """Compare p(x0) with f(x0) for a point x0 in [a, b]."""
+
     n: int = Field(examples=[10])
     x0: float = Field(examples=[0.3])
 
 
 class ConvergenceRequest(Problem):
+    """Errors for every combination of up to 4 methods and up to 30 values of n."""
+
     methods: list[MethodChoice] = Field(min_length=1, max_length=4)
     n_values: list[int] = Field(min_length=1, max_length=30)
     points: int = Field(1000, ge=50, le=MAX_POINTS)
@@ -118,6 +130,7 @@ def _errors(f, p, a, b, points):
 
 @app.get("/api/health")
 def health() -> dict:
+    """Liveness check."""
     return {"status": "ok"}
 
 

@@ -42,6 +42,8 @@ BOUND_MAX_OPS = 4000
 
 @dataclass(frozen=True)
 class ParamSpec:
+    """A method parameter as the UI should present and validate it."""
+
     name: str
     label: str
     kind: str  # "int", "float" or "choice"
@@ -54,6 +56,8 @@ class ParamSpec:
 
 @dataclass(frozen=True)
 class MethodSpec:
+    """Everything the API and UI need to know about one method."""
+
     id: str
     name: str
     family: str
@@ -68,6 +72,7 @@ class MethodSpec:
     has_bound: bool = False
 
     def as_dict(self) -> dict:
+        """JSON-ready form for /api/methods."""
         return asdict(self)
 
 

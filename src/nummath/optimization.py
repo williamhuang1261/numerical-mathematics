@@ -183,6 +183,7 @@ class RBFNodeCost:
         return x, eps, D, d, M, Phi, w, r
 
     def __call__(self, params) -> float:
+        """C(x, epsilon) for params = [x_0, ..., x_n, epsilon]."""
         *_, r = self._solve(params)
         return float(self.scale * r @ r)
 
