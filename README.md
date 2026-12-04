@@ -6,7 +6,7 @@ Interpolation methods from a numerical mathematics course (TMA4215, NTNU), imple
 in Python with NumPy, tested against SciPy, and served through a small web app where you can type a
 function and check the results yourself.
 
-**Live demo: LIVE_URL** · [API docs](LIVE_URL/api/docs)
+**Live demo: [numerical-mathematics.vercel.app](https://numerical-mathematics.vercel.app)** · [API docs](https://numerical-mathematics.vercel.app/api/docs)
 
 ![The web app comparing equidistant and Chebyshev nodes on the Runge function](docs/images/interpolant.png)
 
