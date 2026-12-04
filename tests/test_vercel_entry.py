@@ -26,6 +26,13 @@ def test_rewritten_post_and_other_query_parameters_survive():
     assert r.status_code == 200
 
 
+def test_path_traversal_and_odd_input_stay_harmless():
+    for path in ("../../etc/passwd", "..%2F..%2Fetc%2Fpasswd", "%00", "health/../../x"):
+        r = client.get(f"/api/index?__path={path}")
+        assert r.status_code == 404, path
+    assert client.head("/api/index?__path=health").status_code == 200
+
+
 def test_requests_without_the_parameter_are_untouched():
     assert client.get("/api/health").json() == {"status": "ok"}
     assert client.get("/api/index").status_code == 404

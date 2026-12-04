@@ -71,8 +71,9 @@ evaluates anything. Input such as `__import__('os')` or `9^9^9^9` is rejected in
 
 - **The formula and the algorithm are different things.** Lagrange, barycentric and Newton forms
   compute the same polynomial, but only the barycentric form survives large n. Barycentric weights
-  overflow above about 1000 nodes unless they are computed in log space, and Newton loses all
-  accuracy by n ≈ 50 unless the nodes are rescaled and put in Leja order.
+  overflow above about 1000 nodes unless they are computed in log space, and the Newton form starts
+  losing accuracy around n ≈ 50 (and has none left by n ≈ 60) unless the nodes are rescaled and
+  put in Leja order.
 - **Scale invariance has to be designed in.** Splines returned NaN on [0, 1e-160], and the node
   optimiser stalled on [0, 1e6]. Working in units of the interval (or of the node spacing) fixed both.
 - **Conditioning sets how many digits you can trust.** An RBF with cond(M) above 10¹⁶ returns
@@ -88,7 +89,7 @@ evaluates anything. Input such as `__import__('os')` or `9^9^9^9` is rejected in
 
 ```bash
 python -m venv .venv && source .venv/bin/activate
-pip install -e ".[dev,api]"
+pip install -e ".[dev,api]"       # add ",notebooks" to run the notebooks
 pytest                             # ~400 tests
 uvicorn api.index:app --reload     # site and API at http://127.0.0.1:8000
 ```

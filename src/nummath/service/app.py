@@ -128,6 +128,7 @@ def _errors(f, p, a, b, points):
         return max_norm_error(f, p, a, b, points), l2_error(f, p, a, b, points)
 
 
+@app.head("/api/health", include_in_schema=False)
 @app.get("/api/health")
 def health() -> dict:
     """Liveness check."""
