@@ -80,6 +80,7 @@ class ParsedFunction:
     _cache: dict = field(default_factory=dict, compare=False, repr=False)
 
     def __call__(self, x) -> np.ndarray:
+        """Evaluate f at x (array or scalar); nan where f is undefined."""
         if "f" not in self._cache:
             self._cache["f"] = lambdify_expr(self.expr)
         return self._cache["f"](x)
